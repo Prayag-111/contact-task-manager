@@ -1,0 +1,40 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Launch Main (Phase 1 console demo)",
+            "request": "launch",
+            "mainClass": "Main",
+            "projectName": "ContactTaskManager"
+        },
+        {
+            "type": "java",
+            "name": "Launch Phase2Main (Phase 2 console demo)",
+            "request": "launch",
+            "mainClass": "Phase2Main",
+            "projectName": "ContactTaskManager"
+        },
+        {
+            "type": "java",
+            "name": "Launch Phase3Main (Phase 3 console demo)",
+            "request": "launch",
+            "mainClass": "Phase3Main",
+            "projectName": "ContactTaskManager"
+        },
+        {
+            "type": "java",
+            "name": "Launch Phase4Main (Phase 4 console demo)",
+            "request": "launch",
+            "mainClass": "Phase4Main",
+            "projectName": "ContactTaskManager"
+        },
+        {
+            "type": "java",
+            "name": "Launch GUI (Dashboard)",
+            "request": "launch",
+            "mainClass": "GUI",
+            "projectName": "ContactTaskManager"
+        }
+    ]
+}

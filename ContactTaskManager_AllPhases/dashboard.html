@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Personal Contact & Task Manager</title>
+<style>
+:root{
+  --bg:#f7f7f9; --panel:#ffffff; --text:#1a1a1a; --muted:#666;
+  --accent:#3b6fe0; --accent2:#2a56b8; --border:#dcdce2; --err:#c0392b;
+  --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  box-sizing:border-box;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14161a; --panel:#1e2128; --text:#eceef2; --muted:#9aa0ab;
+    --accent:#5d8dfb; --accent2:#4a76e0; --border:#2c303a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14161a; --panel:#1e2128; --text:#eceef2; --muted:#9aa0ab;
+  --accent:#5d8dfb; --accent2:#4a76e0; --border:#2c303a;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,Segoe UI,Roboto,sans-serif;}
+header{padding:16px 20px 0;max-width:900px;margin:0 auto;}
+h1{font-size:1.3rem;margin:0 0 12px;}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;max-width:900px;margin:0 auto;padding:0 20px;overflow-x:auto;}
+.tab-btn{background:none;border:none;border-bottom:3px solid transparent;color:var(--muted);
+  padding:10px 12px;font-size:0.85rem;cursor:pointer;white-space:nowrap;}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:600;}
+main{max-width:900px;margin:0 auto;padding:16px 20px 40px;}
+.panel{display:none;}
+.panel.active{display:block;}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px;}
+label{display:block;font-size:0.78rem;color:var(--muted);margin-bottom:3px;}
+input[type=text],input[type=number]{width:100%;padding:8px;border:1px solid var(--border);
+  border-radius:6px;background:var(--bg);color:var(--text);font-size:0.9rem;margin-bottom:10px;}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;}
+button.act{background:var(--accent);color:#fff;border:none;border-radius:6px;padding:9px 14px;
+  font-size:0.82rem;cursor:pointer;}
+button.act:hover{background:var(--accent2);}
+button.act.secondary{background:var(--panel);color:var(--accent);border:1px solid var(--accent);}
+pre.out{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;
+  font-family:var(--mono);font-size:0.78rem;white-space:pre-wrap;word-break:break-word;
+  max-height:340px;overflow:auto;margin:10px 0 0;color:var(--text);}
+.err{color:var(--err);font-size:0.8rem;margin-top:4px;}
+.note{color:var(--muted);font-size:0.78rem;margin:6px 0 0;}
+</style>
+</head>
+<body>
+<header><h1>📇 Personal Contact & Task Manager — Web Dashboard</h1></header>
+<div class="tabs" id="tabs"></div>
+<main id="main"></main>
+
+<script>
+// ---------- Data model & structures (mirrors the Java project) ----------
+class Node{constructor(d){this.data=d;this.next=null;}}
+class LList{
+  constructor(){this.head=null;}
+  insert(d){const n=new Node(d);if(!this.head){this.head=n;return;}let c=this.head;while(c.next)c=c.next;c.next=n;}
+  delete(match){let c=this.head,p=null;while(c){if(match(c.data)){if(!p)this.head=c.next;else p.next=c.next;return c.data;}p=c;c=c.next;}return null;}
+  traverse(){const r=[];let c=this.head;while(c){r.push(c.data);c=c.next;}return r;}
+}
+class UndoStack{constructor(){this.s=[];}push(x){this.s.push(x);}pop(){return this.s.length?this.s.pop():null;}}
+class TaskQueue{constructor(){this.q=[];}enqueue(x){this.q.push(x);}dequeue(){return this.q.length?this.q.shift():null;}}
+class TreeNode{constructor(d){this.data=d;this.left=null;this.right=null;}}
+class BinaryTree{
+  constructor(){this.root=null;}
+  insert(d){const n=new TreeNode(d);if(!this.root){this.root=n;return;}
+    const q=[this.root];while(q.length){const c=q.shift();
+      if(!c.left){c.left=n;return;}q.push(c.left);
+      if(!c.right){c.right=n;return;}q.push(c.right);}}
+  in(n=this.root,r=[]){if(n){this.in(n.left,r);r.push(n.data);this.in(n.right,r);}return r;}
+  pre(n=this.root,r=[]){if(n){r.push(n.data);this.pre(n.left,r);this.pre(n.right,r);}return r;}
+  post(n=this.root,r=[]){if(n){this.post(n.left,r);this.post(n.right,r);r.push(n.data);}return r;}
+}
+class ContactBST{
+  constructor(){this.root=null;}
+  insert(c){this.root=this._ins(this.root,c);}
+  _ins(n,c){if(!n)return new TreeNode(c);const cmp=c.name.localeCompare(n.data.name,undefined,{sensitivity:'base'});
+    if(cmp<0)n.left=this._ins(n.left,c);else if(cmp>0)n.right=this._ins(n.right,c);return n;}
+  search(name){let n=this.root;while(n){const cmp=name.localeCompare(n.data.name,undefined,{sensitivity:'base'});
+    if(cmp===0)return n.data;n=cmp<0?n.left:n.right;}return null;}
+  inorder(n=this.root,r=[]){if(n){this.inorder(n.left,r);r.push(n.data);this.inorder(n.right,r);}return r;}
+}
+class Graph{
+  constructor(){this.adj={};}
+  addTask(t){if(!(t in this.adj))this.adj[t]=[];}
+  addDep(a,b){this.addTask(a);this.addTask(b);this.adj[a].push(b);}
+  neighbors(t){return this.adj[t]||[];}
+  allTasks(){return Object.keys(this.adj);}
+  bfs(start){if(!(start in this.adj))return[];const visited=new Set([start]),order=[],q=[start];
+    while(q.length){const c=q.shift();order.push(c);for(const nb of this.adj[c])if(!visited.has(nb)){visited.add(nb);q.push(nb);}}return order;}
+}
+function insertionSort(arr,cmp){for(let i=1;i<arr.length;i++){const k=arr[i];let j=i-1;
+  while(j>=0&&cmp(arr[j],k)>0){arr[j+1]=arr[j];j--;}arr[j+1]=k;}return arr;}
+function mergeSort(arr,cmp){if(arr.length<=1)return arr.slice();const m=arr.length>>1;
+  const l=mergeSort(arr.slice(0,m),cmp),r=mergeSort(arr.slice(m),cmp);const out=[];let i=0,j=0;
+  while(i<l.length&&j<r.length)out.push(cmp(l[i],r[j])<=0?l[i++]:r[j++]);
+  return out.concat(l.slice(i)).concat(r.slice(j));}
+function linearSearch(arr,pred){for(const x of arr)if(pred(x))return x;return null;}
+function binarySearch(sorted,target,cmp){let lo=0,hi=sorted.length-1;
+  while(lo<=hi){const mid=(lo+hi)>>1,c=cmp(sorted[mid],target);
+    if(c===0)return sorted[mid];else if(c<0)lo=mid+1;else hi=mid-1;}return null;}
+
+// ---------- App state ----------
+const contacts=new LList(), tasks=new LList(), undoStack=new UndoStack(), taskQueue=new TaskQueue();
+const graph=new Graph();
+graph.addDep('Design','Development');graph.addDep('Development','Testing');
+graph.addDep('Development','Documentation');graph.addDep('Testing','Deployment');
+graph.addDep('Documentation','Deployment');
+
+function fmtContact(c){return `${c.name} | ${c.phone} | ${c.email}`;}
+function fmtTask(t){return `${t.title} | Deadline: ${t.deadline} days | Priority: ${t.priority}`;}
+function esc(s){return String(s).replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]));}
+
+// ---------- Tabs ----------
+const TABS=[
+ {id:'contacts',label:'Contacts'},
+ {id:'tasks',label:'Tasks'},
+ {id:'trees',label:'Organized View'},
+ {id:'graph',label:'Task Dependencies'},
+ {id:'sort',label:'Order & Lookup'},
+ {id:'p4',label:'Problem Solving'}
+];
+const tabsEl=document.getElementById('tabs'), mainEl=document.getElementById('main');
+TABS.forEach(t=>{
+  const b=document.createElement('button');
+  b.className='tab-btn'; b.textContent=t.label; b.onclick=()=>showTab(t.id);
+  b.id='tabbtn-'+t.id; tabsEl.appendChild(b);
+  const p=document.createElement('div'); p.className='panel'; p.id='panel-'+t.id; mainEl.appendChild(p);
+});
+function showTab(id){
+  TABS.forEach(t=>{
+    document.getElementById('tabbtn-'+t.id).classList.toggle('active',t.id===id);
+    document.getElementById('panel-'+t.id).classList.toggle('active',t.id===id);
+  });
+}
+
+// ---------- Contacts panel ----------
+document.getElementById('panel-contacts').innerHTML=`
+<div class="card">
+  <div class="row">
+    <div><label>Name</label><input id="c-name" type="text"></div>
+    <div><label>Phone</label><input id="c-phone" type="text"></div>
+  </div>
+  <label>Email</label><input id="c-email" type="text">
+  <label>Delete by name</label><input id="c-delname" type="text">
+  <div class="btnrow">
+    <button class="act" onclick="addContact()">Add Contact</button>
+    <button class="act secondary" onclick="deleteContact()">Delete Contact</button>
+    <button class="act secondary" onclick="undoContact()">Undo Last Delete</button>
+    <button class="act secondary" onclick="refreshContacts()">Refresh List</button>
+  </div>
+  <div class="err" id="c-err"></div>
+  <pre class="out" id="c-out">(no contacts yet)</pre>
+</div>`;
+function addContact(){
+  const name=val('c-name'),phone=val('c-phone'),email=val('c-email');
+  if(!name){return showErr('c-err','Name cannot be empty.');}
+  contacts.insert({name,phone,email}); clearErr('c-err');
+  set('c-name','');set('c-phone','');set('c-email','');refreshContacts();
+}
+function deleteContact(){
+  const name=val('c-delname'); if(!name)return showErr('c-err','Enter a name to delete.');
+  const d=contacts.delete(c=>c.name===name);
+  if(d)undoStack.push(['contact',d]); clearErr('c-err'); set('c-delname','');refreshContacts();
+}
+function undoContact(){
+  const last=undoStack.pop(); if(last&&last[0]==='contact')contacts.insert(last[1]); refreshContacts();
+}
+function refreshContacts(){
+  const list=contacts.traverse();
+  document.getElementById('c-out').textContent=list.length?list.map(fmtContact).join('\n'):'(no contacts yet)';
+}
+
+// ---------- Tasks panel ----------
+document.getElementById('panel-tasks').innerHTML=`
+<div class="card">
+  <div class="row">
+    <div><label>Title</label><input id="t-title" type="text"></div>
+    <div><label>Deadline (days)</label><input id="t-deadline" type="number"></div>
+  </div>
+  <div class="row">
+    <div><label>Priority (high/medium/low)</label><input id="t-priority" type="text"></div>
+    <div><label>Duration in hours (optional, default 1)</label><input id="t-duration" type="number"></div>
+  </div>
+  <label>Delete by title</label><input id="t-deltitle" type="text">
+  <div class="btnrow">
+    <button class="act" onclick="addTask()">Add Task</button>
+    <button class="act secondary" onclick="deleteTask()">Delete Task</button>
+    <button class="act secondary" onclick="processTask()">Process Next Task</button>
+    <button class="act secondary" onclick="refreshTasks()">Refresh List</button>
+  </div>
+  <div class="err" id="t-err"></div>
+  <pre class="out" id="t-out">(no tasks yet)</pre>
+</div>`;
+function addTask(){
+  const title=val('t-title'),dl=val('t-deadline'),pr=val('t-priority');
+  if(!title||dl===''||!pr)return showErr('t-err','All task fields are required.');
+  const deadline=parseInt(dl,10); if(isNaN(deadline))return showErr('t-err','Deadline must be a whole number.');
+  const duration=Math.max(1,parseInt(val('t-duration'),10)||1);
+  tasks.insert({title,deadline,priority:pr,duration}); taskQueue.enqueue({title,deadline,priority:pr,duration});
+  clearErr('t-err'); set('t-title','');set('t-deadline','');set('t-priority','');set('t-duration','');refreshTasks();
+}
+function deleteTask(){
+  const title=val('t-deltitle'); if(!title)return showErr('t-err','Enter a title to delete.');
+  const d=tasks.delete(t=>t.title===title); if(d)undoStack.push(['task',d]);
+  clearErr('t-err'); set('t-deltitle','');refreshTasks();
+}
+function processTask(){
+  const t=taskQueue.dequeue();
+  document.getElementById('t-out').textContent=t?('Processing: '+fmtTask(t)):'No tasks in queue.';
+}
+function refreshTasks(){
+  const list=tasks.traverse();
+  document.getElementById('t-out').textContent=list.length?list.map(fmtTask).join('\n'):'(no tasks yet)';
+}
+
+// ---------- Trees panel ----------
+document.getElementById('panel-trees').innerHTML=`
+<div class="card">
+  <div class="btnrow">
+    <button class="act" onclick="showBST()">Contacts Sorted by Name</button>
+    <button class="act" onclick="showTree()">Task Titles in Binary Tree</button>
+  </div>
+  <pre class="out" id="tree-out">Click a button above.</pre>
+</div>`;
+function showBST(){
+  const bst=new ContactBST(); contacts.traverse().forEach(c=>bst.insert(c));
+  const sorted=bst.inorder();
+  document.getElementById('tree-out').textContent = sorted.length
+    ? 'Sorted by name:\n'+sorted.map(fmtContact).join('\n')
+    : '(add some contacts first, in the Contacts tab)';
+}
+function showTree(){
+  const tl=tasks.traverse(); if(!tl.length){document.getElementById('tree-out').textContent='(add some tasks first, in the Tasks tab)';return;}
+  const bt=new BinaryTree(); tl.forEach(t=>bt.insert(t.title));
+  document.getElementById('tree-out').textContent =
+    'Inorder:   '+JSON.stringify(bt.in())+'\nPreorder:  '+JSON.stringify(bt.pre())+'\nPostorder: '+JSON.stringify(bt.post());
+}
+
+// ---------- Graph panel ----------
+document.getElementById('panel-graph').innerHTML=`
+<div class="card">
+  <p class="note">Demo dependency graph: Design → Development → Testing / Documentation → Deployment</p>
+  <div class="row">
+    <div><label>Start task</label><input id="g-start" type="text" value="Design"></div>
+    <div style="align-self:end;"><button class="act" onclick="runBFS()">Run BFS</button></div>
+  </div>
+  <pre class="out" id="g-out"></pre>
+</div>`;
+function graphText(){return graph.allTasks().map(t=>t+' -> '+JSON.stringify(graph.neighbors(t))).join('\n');}
+function runBFS(){
+  const start=val('g-start'); if(!start)return;
+  const res=graph.bfs(start);
+  document.getElementById('g-out').textContent = 'Graph structure:\n'+graphText()+
+    '\n\nBFS from \''+start+'\':\n'+(res.length?JSON.stringify(res):'(task not found in graph)');
+}
+document.getElementById('g-out').textContent='Graph structure:\n'+graphText();
+
+// ---------- Search & Sort panel ----------
+document.getElementById('panel-sort').innerHTML=`
+<div class="card">
+  <div class="btnrow">
+    <button class="act" onclick="sortTasks()">Sort Tasks by Deadline</button>
+    <button class="act" onclick="sortContacts()">Sort Contacts by Name</button>
+  </div>
+  <div class="row" style="margin-top:10px;">
+    <div><label>Task title</label><input id="s-title" type="text"></div>
+    <div><label>Contact name</label><input id="s-name" type="text"></div>
+  </div>
+  <div class="btnrow">
+    <button class="act secondary" onclick="linSearch()">Linear Search Task</button>
+    <button class="act secondary" onclick="binSearch()">Binary Search Contact</button>
+  </div>
+  <pre class="out" id="s-out"></pre>
+</div>`;
+function sortTasks(){
+  const list=tasks.traverse(); if(!list.length)return setOut('s-out','Add some tasks first, in the Tasks tab.');
+  const before=list.map(fmtTask).join('\n');
+  insertionSort(list,(a,b)=>a.deadline-b.deadline);
+  setOut('s-out','Before:\n'+before+'\n\nAfter (sorted by deadline):\n'+list.map(fmtTask).join('\n'));
+}
+function sortContacts(){
+  const list=contacts.traverse(); if(!list.length)return setOut('s-out','Add some contacts first, in the Contacts tab.');
+  const before=list.map(fmtContact).join('\n');
+  const sorted=mergeSort(list,(a,b)=>a.name.localeCompare(b.name));
+  setOut('s-out','Before:\n'+before+'\n\nAfter (sorted by name):\n'+sorted.map(fmtContact).join('\n'));
+}
+function linSearch(){
+  const title=val('s-title'); if(!title)return setOut('s-out','Enter a task title to search for.');
+  const found=linearSearch(tasks.traverse(),t=>t.title.toLowerCase()===title.toLowerCase());
+  setOut('s-out',"Linear Search result for '"+title+"':\n"+(found?fmtTask(found):'Not found'));
+}
+function binSearch(){
+  const name=val('s-name'); if(!name)return setOut('s-out','Enter a contact name to search for.');
+  const list=contacts.traverse(); if(!list.length)return setOut('s-out','Add some contacts first, in the Contacts tab.');
+  const sorted=mergeSort(list,(a,b)=>a.name.localeCompare(b.name));
+  const found=binarySearch(sorted,{name},(a,b)=>a.name.localeCompare(b.name));
+  setOut('s-out',"Binary Search result for '"+name+"' (list sorted first):\n"+(found?fmtContact(found):'Not found'));
+}
+
+// ---------- Problem Solving panel (Phase 4: greedy, dynamic programming, backtracking) ----------
+document.getElementById('panel-p4').innerHTML=`
+<div class="card">
+  <p class="note">This tab solves three problems on your tasks, one per technique. Priority value: high 3, medium 2, low 1.
+  Add tasks in the Tasks tab first (each task can have a duration in hours, used by DP).</p>
+  <div class="btnrow">
+    <button class="act" onclick="runScheduler()">Greedy: Build Schedule (one task per day)</button>
+    <button class="act" onclick="runBT()">Backtracking: Find All Valid Task Orders</button>
+  </div>
+  <div class="row" style="margin-top:10px;">
+    <div><label>Time budget in hours (for DP)</label><input id="dp-budget" type="number" value="6"></div>
+    <div style="align-self:end;"><button class="act" onclick="runDP()">DP: Pick Best Tasks</button></div>
+  </div>
+  <pre class="out" id="p4-out">Click one of the buttons above.</pre>
+</div>`;
+
+function profitOf(t){const p=t.priority.toLowerCase();return p==='high'?3:p==='medium'?2:1;}
+
+// Greedy: highest profit first, placed on the latest free day on or before the deadline
+function runScheduler(){
+  const list=tasks.traverse(); if(!list.length)return setOut('p4-out','Add some tasks first, in the Tasks tab.');
+  const n=list.length, slots=new Array(n+1).fill(null), skipped=[]; let profit=0, count=0;
+  const ordered=mergeSort(list,(a,b)=>{const d=profitOf(b)-profitOf(a);return d!==0?d:a.deadline-b.deadline;});
+  for(const t of ordered){
+    let placed=false;
+    for(let d=Math.min(t.deadline,n);d>=1;d--){if(slots[d]===null){slots[d]=t;profit+=profitOf(t);count++;placed=true;break;}}
+    if(!placed)skipped.push(t);
+  }
+  let out='GREEDY - schedule tasks (one per day, each by its deadline, highest priority first)\n\nSchedule (one task per day):\n';
+  for(let d=1;d<=n;d++)if(slots[d])out+='  Day '+d+': '+slots[d].title+' ('+slots[d].priority+', deadline '+slots[d].deadline+', profit '+profitOf(slots[d])+')\n';
+  if(!count)out+='  (nothing scheduled)\n';
+  out+=skipped.length?'Skipped (no free day before deadline):\n'+skipped.map(t=>'  '+t.title+' ('+t.priority+', deadline '+t.deadline+')').join('\n')+'\n':'Skipped: none\n';
+  setOut('p4-out',out+'Scheduled: '+count+' | Total profit: '+profit);
+}
+
+// Dynamic programming: 0/1 knapsack - best total value that fits the time budget
+function runDP(){
+  const list=tasks.traverse(); if(!list.length)return setOut('p4-out','Add some tasks first, in the Tasks tab.');
+  const budget=Math.max(0,parseInt(val('dp-budget'),10)||0), n=list.length, dur=t=>t.duration||1;
+  const dp=Array.from({length:n+1},()=>new Array(budget+1).fill(0));
+  for(let i=1;i<=n;i++){const t=list[i-1],w=dur(t),v=profitOf(t);
+    for(let c=0;c<=budget;c++){dp[i][c]=dp[i-1][c];if(w<=c&&dp[i-1][c-w]+v>dp[i][c])dp[i][c]=dp[i-1][c-w]+v;}}
+  const chosen=[],left=[];let c=budget,used=0;
+  for(let i=n;i>=1;i--){const t=list[i-1];if(dp[i][c]!==dp[i-1][c]){chosen.unshift(t);used+=dur(t);c-=dur(t);}else left.unshift(t);}
+  const line=t=>'  '+t.title+' ('+t.priority+', '+dur(t)+'h, value '+profitOf(t)+')';
+  setOut('p4-out','DYNAMIC PROGRAMMING - best tasks for a time budget (knapsack)\n\nBudget: '+budget+' hours\nChosen tasks:\n'+(chosen.length?chosen.map(line).join('\n'):'  (none)')
+    +'\nNot chosen:\n'+(left.length?left.map(line).join('\n'):'  (none)')
+    +'\nHours used: '+used+' of '+budget+' | Total value: '+dp[n][budget]);
+}
+
+// Backtracking: choose a ready task, explore, undo, try the next one
+function findOrders(g,limit=1000){
+  const names=mergeSort(g.allTasks(),(a,b)=>a<b?-1:a>b?1:0), indeg={}, res=[], used=new Set(), cur=[];
+  names.forEach(t=>indeg[t]=0); names.forEach(t=>g.neighbors(t).forEach(x=>indeg[x]++));
+  (function bt(){
+    if(res.length>=limit)return;
+    if(cur.length===names.length){res.push(cur.slice());return;}
+    for(const t of names){ if(!used.has(t)&&indeg[t]===0){
+      used.add(t);cur.push(t);g.neighbors(t).forEach(x=>indeg[x]--);
+      bt();
+      g.neighbors(t).forEach(x=>indeg[x]++);cur.pop();used.delete(t);}}
+  })();
+  return res;
+}
+function runBT(){
+  const orders=findOrders(graph);
+  setOut('p4-out','BACKTRACKING - every valid order for the demo dependency graph\n(Design -> Development -> Testing / Documentation -> Deployment)\n\n'
+    +(orders.length?'Found '+orders.length+' valid order(s):\n'+orders.map((o,i)=>'  '+(i+1)+'. '+o.join(' -> ')).join('\n')
+    :'No valid order exists (the dependencies form a loop).'));
+}
+
+// ---------- Small helpers ----------
+function val(id){return document.getElementById(id).value.trim();}
+function set(id,v){document.getElementById(id).value=v;}
+function setOut(id,text){document.getElementById(id).textContent=text;}
+function showErr(id,msg){document.getElementById(id).textContent=msg;}
+function clearErr(id){document.getElementById(id).textContent='';}
+
+showTab('contacts');
+</script>
+</body>
+</html>
